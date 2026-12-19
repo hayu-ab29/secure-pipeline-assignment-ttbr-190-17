@@ -1,8 +1,7 @@
 const crypto = require('crypto');
-const jwt = require('jsonwebtoken');
 
-function hashPassword(password) {
-  return crypto.createHash('md5').update(password).digest('hex');
+function hashData(data) {
+  return crypto.createHash('sha256').update(data).digest('hex');
 }
 
-const token = jwt.sign({ user: 'admin' }, 'hardcoded-secret-key');
+module.exports = { hashData };

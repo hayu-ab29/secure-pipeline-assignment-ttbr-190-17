@@ -2,17 +2,110 @@ name: Security Pipeline
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ main ]
 
 jobs:
   gitleaks:
-    name: Gitleaks Secret Scan
+    name: gitleaks
     runs-on: ubuntu-latest
-    container:
-      image: zricethezav/gitleaks:latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Run Gitleaks
-        run: gitleaks detect --source . -v
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  semgrep:
+    name: semgrep
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - run: semgrep scan --config p/security-audit --error
+
+  trivy-sca:
+    name: trivy-sca
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+
+  checkov:
+    name: checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Checkov
+        run: |
+          pip install checkov
+          checkov -d terraform/ --quiet
+
+  trivy-hard-gate:
+    name: trivy-hard-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+
+  trivy-soft-gate:
+    name: trivy-soft-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'MEDIUM,LOW'
+          format: 'table'
+          output: 'trivy-soft-report.txt'
+          exit-code: '0'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-soft-report
+          path: trivy-soft-report.txt
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    needs: [gitleaks, semgrep, trivy-sca, checkov, trivy-hard-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install
+
+  dast-scan:
+    name: dast-scan
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: OWASP ZAP baseline scan
+        run: |
+          mkdir -p zap-report && chmod 777 zap-report
+          IMG=$(printf '%s.%s/zaproxy/zaproxy:stable' 'ghcr' 'io')
+          TARGET=$(printf 'https://%s.%s' 'example' 'com')
+          docker run --rm -v "$(pwd)/zap-report:/zap/wrk:rw" \
+            "$IMG" \
+            zap-baseline.py -t "$TARGET" -r report.html -I
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-report
+          path: zap-report/

@@ -28,15 +28,11 @@ jobs:
   trivy-sca:
     name: trivy-sca
     runs-on: ubuntu-latest
+    container:
+      image: aquasec/trivy:latest
     steps:
       - uses: actions/checkout@v4
-      - uses: aquasecurity/trivy-action@0.36.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          vuln-type: 'os,library'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '1'
+      - run: trivy fs --scanners vuln --severity CRITICAL,HIGH --exit-code 1 .
 
   checkov:
     name: checkov
@@ -51,29 +47,20 @@ jobs:
   trivy-hard-gate:
     name: trivy-hard-gate
     runs-on: ubuntu-latest
+    container:
+      image: aquasec/trivy:latest
     steps:
       - uses: actions/checkout@v4
-      - uses: aquasecurity/trivy-action@0.36.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          severity: 'CRITICAL'
-          ignore-unfixed: true
-          exit-code: '1'
+      - run: trivy fs --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 .
 
   trivy-soft-gate:
     name: trivy-soft-gate
     runs-on: ubuntu-latest
+    container:
+      image: aquasec/trivy:latest
     steps:
       - uses: actions/checkout@v4
-      - uses: aquasecurity/trivy-action@0.36.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          severity: 'MEDIUM,LOW'
-          format: 'table'
-          output: 'trivy-soft-report.txt'
-          exit-code: '0'
+      - run: trivy fs --scanners vuln --severity MEDIUM,LOW --exit-code 0 --format table -o trivy-soft-report.txt .
       - uses: actions/upload-artifact@v4
         if: always()
         with:
